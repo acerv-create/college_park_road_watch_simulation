@@ -98,149 +98,150 @@ async function searchBuilding() {
   if (results[0]) {
     map.flyTo([+results[0].lat, +results[0].lon], 18);
   }
-}
+// within document (EDITS HERE)
 
-// END OF PT.1
+  const ORS_KEY = 'YOUR_FREE_ORS_API_KEY'; // Paste your ORS key here
+  const CP_BBOX = '38.9720,-76.9680,39.0050,-76.9150'; // Matches your College Park bounds
 
-const ORS_KEY = 'YOUR_FREE_ORS_API_KEY'; // Paste your ORS key here
-const CP_BBOX = '38.9720,-76.9680,39.0050,-76.9150'; // Matches your College Park bounds
+  let campusBuildings = []; // Auto-populated from the map's OpenStreetMap data
+  let startMarker = null, endMarker = null, routeLayer = null;
 
-let campusBuildings = []; // Auto-populated from the map's OpenStreetMap data
-let startMarker = null, endMarker = null, routeLayer = null;
+  // Change any existing Overpass footpath layer on the map to red
+  if (typeof pathLayerGroup !== 'undefined') {
+    pathLayerGroup.eachLayer(layer => {
+      if (layer.setStyle) layer.setStyle({ color: '#ef4444' });
+    });
+  }
 
-// Change any existing Overpass footpath layer on the map to red
-if (typeof pathLayerGroup !== 'undefined') {
-  pathLayerGroup.eachLayer(layer => {
-    if (layer.setStyle) layer.setStyle({ color: '#ef4444' });
-  });
-}
+  // 1. Auto-load all named buildings/places visible on the College Park map
+  async function loadMapBuildingNames() {
+    const query = `[out:json][timeout:15];(nwr["building"]["name"](${CP_BBOX});nwr["amenity"]["name"](${CP_BBOX}););out center;`;
+    try {
+      const res = await fetch('https://overpass-api.de/api/interpreter', {
+        method: 'POST',
+        body: 'data=' + encodeURIComponent(query)
+      });
+      const data = await res.json();
+      const seen = new Set();
+      const datalist = document.getElementById('umd-locations');
 
-// 1. Auto-load all named buildings/places visible on the College Park map
-async function loadMapBuildingNames() {
-  const query = `[out:json][timeout:15];(nwr["building"]["name"](${CP_BBOX});nwr["amenity"]["name"](${CP_BBOX}););out center;`;
-  try {
-    const res = await fetch('https://overpass-api.de/api/interpreter', {
+      data.elements.forEach(el => {
+        const name = el.tags?.name;
+        const lat = el.lat ?? el.center?.lat;
+        const lng = el.lon ?? el.center?.lon;
+        if (name && lat && lng && !seen.has(name)) {
+          seen.add(name);
+          campusBuildings.push({ name, coords: [lat, lng] });
+          const opt = document.createElement('option');
+          opt.value = name;
+          datalist.appendChild(opt);
+        }
+      });
+    } catch (e) {
+      console.warn('Overpass preload skipped, falling back to live search:', e);
+    }
+  }
+  loadMapBuildingNames();
+
+  // 2. Find any searched name directly from map features (with Nominatim backup)
+  async function resolveCampusLocation(query) {
+    const clean = query.trim().toLowerCase();
+    if (!clean) return null;
+  
+    // Check exact or partial match against names loaded directly from the map
+    const match =
+      campusBuildings.find(b => b.name.toLowerCase() === clean) ||
+      campusBuildings.find(b => b.name.toLowerCase().includes(clean));
+    if (match) return match;
+
+    // Fallback to live OpenStreetMap search strictly inside College Park bounds
+    const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}&viewbox=-76.968,39.005,-76.915,38.972&bounded=1&limit=1`;
+    const results = await (await fetch(url)).json();
+    if (results[0]) {
+      return { name: results[0].display_name.split(',')[0], coords: [+results[0].lat, +results[0].lon] };
+    }
+    return null;
+  }
+  
+  function clearRouting() {
+    if (startMarker) { map.removeLayer(startMarker); startMarker = null; }
+    if (endMarker) { map.removeLayer(endMarker); endMarker = null; }
+    if (routeLayer) { map.removeLayer(routeLayer); routeLayer = null; }
+    document.getElementById('start-input').value = '';
+    document.getElementById('end-input').value = '';
+  }
+
+  async function drawShortestRoute() {
+    if (!startMarker || !endMarker) return;
+    if (routeLayer) map.removeLayer(routeLayer);
+
+    const profile = document.getElementById('travel-mode').value;
+    const avoidPolys = (typeof notices !== 'undefined' ? notices : [])
+      .filter(n => n.lat && n.lng)
+      .map(n => {
+        const d = 0.00032;
+        return [[[n.lng-d, n.lat-d], [n.lng+d, n.lat-d], [n.lng+d, n.lat+d], [n.lng-d, n.lat+d], [n.lng-d, n.lat-d]]];
+      });
+
+    const s = startMarker.getLatLng(), e = endMarker.getLatLng();
+    const res = await fetch(`https://api.openrouteservice.org/v2/directions/${profile}/geojson`, {
       method: 'POST',
-      body: 'data=' + encodeURIComponent(query)
+      headers: { 'Authorization': ORS_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        coordinates: [[s.lng, s.lat], [e.lng, e.lat]],
+        preference: 'shortest',
+        options: avoidPolys.length ? { avoid_polygons: { type: 'MultiPolygon', coordinates: avoidPolys } } : {}
+      })
     });
+
     const data = await res.json();
-    const seen = new Set();
-    const datalist = document.getElementById('umd-locations');
-
-    data.elements.forEach(el => {
-      const name = el.tags?.name;
-      const lat = el.lat ?? el.center?.lat;
-      const lng = el.lon ?? el.center?.lon;
-      if (name && lat && lng && !seen.has(name)) {
-        seen.add(name);
-        campusBuildings.push({ name, coords: [lat, lng] });
-        const opt = document.createElement('option');
-        opt.value = name;
-        datalist.appendChild(opt);
-      }
-    });
-  } catch (e) {
-    console.warn('Overpass preload skipped, falling back to live search:', e);
+    if (data.features) {
+      routeLayer = L.geoJSON(data, { style: { color: '#ef4444', weight: 5, opacity: 0.95 } }).addTo(map);
+      map.fitBounds(routeLayer.getBounds(), { padding: [60, 60] });
+    } else {
+      alert('Could not find a clear route—check your ORS API key or active road closures.');
+    }
   }
-}
-loadMapBuildingNames();
 
-// 2. Find any searched name directly from map features (with Nominatim backup)
-async function resolveCampusLocation(query) {
-  const clean = query.trim().toLowerCase();
-  if (!clean) return null;
+  async function handleGo() {
+    const startLoc = await resolveCampusLocation(document.getElementById('start-input').value);
+    if (startLoc) {
+      if (startMarker) map.removeLayer(startMarker);
+      startMarker = L.marker(startLoc.coords).addTo(map).bindPopup(`Start: ${startLoc.name}`).openPopup();
+      map.flyTo(startLoc.coords, 17);
+    }
 
-  // Check exact or partial match against names loaded directly from the map
-  const match =
-    campusBuildings.find(b => b.name.toLowerCase() === clean) ||
-    campusBuildings.find(b => b.name.toLowerCase().includes(clean));
-  if (match) return match;
+    const endLoc = await resolveCampusLocation(document.getElementById('end-input').value);
+    if (endLoc) {
+      if (endMarker) map.removeLayer(endMarker);
+      endMarker = L.marker(endLoc.coords).addTo(map).bindPopup(`Destination: ${endLoc.name}`).openPopup();
+    }
 
-  // Fallback to live OpenStreetMap search strictly inside College Park bounds
-  const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}&viewbox=-76.968,39.005,-76.915,38.972&bounded=1&limit=1`;
-  const results = await (await fetch(url)).json();
-  if (results[0]) {
-    return { name: results[0].display_name.split(',')[0], coords: [+results[0].lat, +results[0].lon] };
+    if (startMarker && endMarker) await drawShortestRoute();
   }
-  return null;
-}
 
-function clearRouting() {
-  if (startMarker) { map.removeLayer(startMarker); startMarker = null; }
-  if (endMarker) { map.removeLayer(endMarker); endMarker = null; }
-  if (routeLayer) { map.removeLayer(routeLayer); routeLayer = null; }
-  document.getElementById('start-input').value = '';
-  document.getElementById('end-input').value = '';
-}
-
-async function drawShortestRoute() {
-  if (!startMarker || !endMarker) return;
-  if (routeLayer) map.removeLayer(routeLayer);
-
-  const profile = document.getElementById('travel-mode').value;
-  const avoidPolys = (typeof notices !== 'undefined' ? notices : [])
-    .filter(n => n.lat && n.lng)
-    .map(n => {
-      const d = 0.00032;
-      return [[[n.lng-d, n.lat-d], [n.lng+d, n.lat-d], [n.lng+d, n.lat+d], [n.lng-d, n.lat+d], [n.lng-d, n.lat-d]]];
-    });
-
-  const s = startMarker.getLatLng(), e = endMarker.getLatLng();
-  const res = await fetch(`https://api.openrouteservice.org/v2/directions/${profile}/geojson`, {
-    method: 'POST',
-    headers: { 'Authorization': ORS_KEY, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      coordinates: [[s.lng, s.lat], [e.lng, e.lat]],
-      preference: 'shortest',
-      options: avoidPolys.length ? { avoid_polygons: { type: 'MultiPolygon', coordinates: avoidPolys } } : {}
-    })
+  map.on('click', (e) => {
+    if (startMarker && endMarker) clearRouting();
+    if (!startMarker) {
+      startMarker = L.marker(e.latlng).addTo(map).bindPopup('Start (Pinned)').openPopup();
+      document.getElementById('start-input').value = `${e.latlng.lat.toFixed(5)}, ${e.latlng.lng.toFixed(5)}`;
+    } else {
+      endMarker = L.marker(e.latlng).addTo(map).bindPopup('Destination (Pinned)').openPopup();
+      document.getElementById('end-input').value = `${e.latlng.lat.toFixed(5)}, ${e.latlng.lng.toFixed(5)}`;
+      drawShortestRoute();
+    }
   });
 
-  const data = await res.json();
-  if (data.features) {
-    routeLayer = L.geoJSON(data, { style: { color: '#ef4444', weight: 5, opacity: 0.95 } }).addTo(map);
-    map.fitBounds(routeLayer.getBounds(), { padding: [60, 60] });
-  } else {
-    alert('Could not find a clear route—check your ORS API key or active road closures.');
-  }
-}
-
-async function handleGo() {
-  const startLoc = await resolveCampusLocation(document.getElementById('start-input').value);
-  if (startLoc) {
-    if (startMarker) map.removeLayer(startMarker);
-    startMarker = L.marker(startLoc.coords).addTo(map).bindPopup(`Start: ${startLoc.name}`).openPopup();
-    map.flyTo(startLoc.coords, 17);
-  }
-
-  const endLoc = await resolveCampusLocation(document.getElementById('end-input').value);
-  if (endLoc) {
-    if (endMarker) map.removeLayer(endMarker);
-    endMarker = L.marker(endLoc.coords).addTo(map).bindPopup(`Destination: ${endLoc.name}`).openPopup();
-  }
-
-  if (startMarker && endMarker) await drawShortestRoute();
-}
-
-map.on('click', (e) => {
-  if (startMarker && endMarker) clearRouting();
-  if (!startMarker) {
-    startMarker = L.marker(e.latlng).addTo(map).bindPopup('Start (Pinned)').openPopup();
-    document.getElementById('start-input').value = `${e.latlng.lat.toFixed(5)}, ${e.latlng.lng.toFixed(5)}`;
-  } else {
-    endMarker = L.marker(e.latlng).addTo(map).bindPopup('Destination (Pinned)').openPopup();
-    document.getElementById('end-input').value = `${e.latlng.lat.toFixed(5)}, ${e.latlng.lng.toFixed(5)}`;
-    drawShortestRoute();
-  }
-});
-
-document.getElementById('go-btn').addEventListener('click', handleGo);
-document.getElementById('clear-btn').addEventListener('click', clearRouting);
-document.getElementById('travel-mode').addEventListener('change', () => {
-  if (startMarker && endMarker) drawShortestRoute();
-});
-['start-input', 'end-input'].forEach(id => {
-  document.getElementById(id).addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') handleGo();
+  document.getElementById('go-btn').addEventListener('click', handleGo);
+  document.getElementById('clear-btn').addEventListener('click', clearRouting);
+  document.getElementById('travel-mode').addEventListener('change', () => {
+    if (startMarker && endMarker) drawShortestRoute();
   });
-});
+  ['start-input', 'end-input'].forEach(id => {
+    document.getElementById(id).addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') handleGo();
+    });
+  });
+
+  
+}
