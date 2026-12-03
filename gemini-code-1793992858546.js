@@ -31,3 +31,52 @@ function fetchLiveNotices() {
       console.warn("Could not load dynamic notices.json:", err);
     });
 }
+
+const ORS_KEY = 'YOUR_FREE_ORS_API_KEY';
+let pins = [], routeLayer = null;
+
+function clearRouting() {
+  pins.forEach(p => map.removeLayer(p));
+  pins = [];
+  if (routeLayer) { map.removeLayer(routeLayer); routeLayer = null; }
+}
+
+async function drawShortestRoute() {
+  if (routeLayer) map.removeLayer(routeLayer);
+  const profile = document.getElementById('travel-mode').value; // 'foot-walking' prioritizes sidewalks/footways; 'driving-car' uses roads only
+
+  // ~35m exclusion polygons around every active warning/notice so routes detour around them
+  const avoidPolys = (typeof notices !== 'undefined' ? notices : [])
+    .filter(n => n.lat && n.lng)
+    .map(n => {
+      const d = 0.00032;
+      return [[[n.lng-d, n.lat-d], [n.lng+d, n.lat-d], [n.lng+d, n.lat+d], [n.lng-d, n.lat+d], [n.lng-d, n.lat-d]]];
+    });
+
+  const res = await fetch(`https://api.openrouteservice.org/v2/directions/${profile}/geojson`, {
+    method: 'POST',
+    headers: { 'Authorization': ORS_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      coordinates: pins.map(p => [p.getLatLng().lng, p.getLatLng().lat]),
+      preference: 'shortest', // Forces shortest distance path
+      options: avoidPolys.length ? { avoid_polygons: { type: 'MultiPolygon', coordinates: avoidPolys } } : {}
+    })
+  });
+
+  const data = await res.json();
+  if (data.features) {
+    routeLayer = L.geoJSON(data, { style: { color: '#22c55e', weight: 5, opacity: 0.9 } }).addTo(map);
+    map.fitBounds(routeLayer.getBounds(), { padding: [50, 50] });
+  }
+}
+
+async function searchBuilding() {
+  const q = document.getElementById('bldg-search').value.trim();
+  if (!q) return;
+  // Bounded to College Park viewbox so campus buildings rank first
+  const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(q + ' College Park MD')}&viewbox=-76.968,39.005,-76.915,38.972&bounded=1&limit=1`;
+  const results = await (await fetch(url)).json();
+  if (results[0]) {
+    map.flyTo([+results[0].lat, +results[0].lon], 18);
+  }
+}
