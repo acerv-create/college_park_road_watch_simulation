@@ -56,15 +56,20 @@
 </head>
 <body class="bg-slate-950 text-slate-100 flex flex-col h-screen w-screen overflow-hidden">
 
-  <div style="position:fixed; top:10px; left:10px; right:10px; z-index:1000; display:flex; flex-wrap:wrap; gap:6px; max-width:520px; margin:auto;">
-    <input id="bldg-search" type="search" placeholder="Search" enterkeyhint="search"
-      style="flex:1 1 160px; padding:10px; font-size:16px; border-radius:8px; border:1px solid #444; background:#1e293b; color:#fff;">
-    <button id="search-btn" style="padding:10px 14px; font-size:16px; border-radius:8px; border:none; background:#3b82f6; color:#fff;">Go</button>
+  <div id="routing-bar" style="position:fixed; top:10px; left:10px; right:10px; z-index:1000; display:flex; flex-wrap:wrap; gap:6px; max-width:600px; margin:auto;">
+    <input id="start-input" list="umd-locations" type="search" placeholder="Start location (e.g. Stamp)" enterkeyhint="next"
+      style="flex:1 1 150px; padding:10px; font-size:16px; border-radius:8px; border:1px solid #444; background:#1e293b; color:#fff;">
+    <input id="end-input" list="umd-locations" type="search" placeholder="Destination (e.g. McKeldin)" enterkeyhint="go"
+      style="flex:1 1 150px; padding:10px; font-size:16px; border-radius:8px; border:1px solid #444; background:#1e293b; color:#fff;">
+  
+    <datalist id="umd-locations"></datalist>
+
     <select id="travel-mode" style="padding:10px; font-size:16px; border-radius:8px; border:1px solid #444; background:#1e293b; color:#fff;">
       <option value="foot-walking">Walk (Sidewalks)</option>
       <option value="driving-car">Drive (Roads Only)</option>
     </select>
-    <button id="clear-route" style="padding:10px 12px; font-size:16px; border-radius:8px; border:none; background:#ef4444; color:#fff;">Clear</button>
+    <button type="button" id="go-btn" style="padding:10px 14px; font-size:16px; border-radius:8px; border:none; background:#3b82f6; color:#fff; cursor:pointer;">Go</button>
+    <button type="button" id="clear-btn" style="padding:10px 12px; font-size:16px; border-radius:8px; border:none; background:#ef4444; color:#fff; cursor:pointer;">Clear</button>
   </div>
   
   <!-- Header Banner -->
