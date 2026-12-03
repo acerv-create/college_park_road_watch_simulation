@@ -297,7 +297,6 @@
       // Render Initial View
       renderNotices();
       renderMapMarkers();
-      fetchOSMFootpaths();
 
       // Recenter button listener
       document.getElementById('recenter-btn').addEventListener('click', () => {
@@ -403,36 +402,6 @@
         marker.bindPopup(popupContent);
         noticeMarkerGroup.addLayer(marker);
       });
-    }
-
-    // Fetch OSM Pedestrian Footpaths (Keyless Overpass API)
-    function fetchOSMFootpaths() {
-      const overpassUrl = 'https://overpass-api.de/api/interpreter?data=[out:json];way["highway"~"footway|pedestrian|steps"](38.975,-76.955,38.995,-76.935);out%20body;>;out%20skel%20qt;';
-
-      fetch(overpassUrl)
-        .then(res => res.json())
-        .then(data => {
-          if (typeof osmtogeojson === 'function') {
-            const geojson = osmtogeojson(data);
-            osmFootpathGroup.clearLayers();
-
-            if (activeMode === 'all' || activeMode === 'pedestrian') {
-              L.geoJSON(geojson, {
-                style: {
-                  color: '#FFD100', // UMD Gold Footpath Dash
-                  weight: 2,
-                  dashArray: '3, 4',
-                  opacity: 0.75
-                }
-              }).addTo(osmFootpathGroup);
-            }
-            document.getElementById('osm-status').textContent = "Active Stream";
-          }
-        })
-        .catch(err => {
-          console.warn("OSM Overpass footpath stream offline:", err);
-          document.getElementById('osm-status').textContent = "Unavailable";
-        });
     }
 
     // Handle Travel Mode Button Toggles
