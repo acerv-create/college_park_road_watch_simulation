@@ -51,7 +51,7 @@ function fetchLiveNotices() {
     });
 }
 
-const ORS_KEY = 'YOUR_FREE_ORS_API_KEY';
+const ORS_KEY = eyJvcmciOiI1YjNjZTM1OTc4NTExMTAwMDFjZjYyNDgiLCJpZCI6ImI0MTU3YmJhZmIyYjQ5M2U4MzExYWNmZjgwMjU1Yjk2IiwiaCI6Im11cm11cjY0In0=;
 let pins = [], routeLayer = null;
 
 function clearRouting() {
