@@ -114,32 +114,40 @@ async function searchBuilding() {
   }
 
   // 1. Auto-load all named buildings/places visible on the College Park map
-  async function loadMapBuildingNames() {
-    const query = `[out:json][timeout:15];(nwr["building"]["name"](${CP_BBOX});nwr["amenity"]["name"](${CP_BBOX}););out center;`;
-    try {
-      const res = await fetch('https://overpass-api.de/api/interpreter', {
-        method: 'POST',
-        body: 'data=' + encodeURIComponent(query)
-      });
-      const data = await res.json();
-      const seen = new Set();
-      const datalist = document.getElementById('umd-locations');
+   async function loadMapBuildingNames() {
+    const query = `[out:json][timeout:10];(nwr["building"]["name"](${CP_BBOX});nwr["amenity"]["name"](${CP_BBOX}););out center;`;
+    const endpoints = [
+      'https://overpass.kumi.systems/api/interpreter',
+      'https://overpass-api.de/api/interpreter'
+     ];
 
-      data.elements.forEach(el => {
-        const name = el.tags?.name;
-        const lat = el.lat ?? el.center?.lat;
-        const lng = el.lon ?? el.center?.lon;
-        if (name && lat && lng && !seen.has(name)) {
-          seen.add(name);
-          campusBuildings.push({ name, coords: [lat, lng] });
-          const opt = document.createElement('option');
-          opt.value = name;
-          datalist.appendChild(opt);
-        }
-      });
-    } catch (e) {
-      console.warn('Overpass preload skipped, falling back to live search:', e);
+    for (const url of endpoints) {
+      try {
+      const res = await fetch(url, {
+          method: 'POST',
+          body: 'data=' + encodeURIComponent(query)
+        });
+        if (!res.ok) continue; // Skip if 502/504 and try next mirror
+        const data = await res.json();
+        const seen = new Set();
+        const datalist = document.getElementById('umd-locations');
+
+        data.elements.forEach(el => {
+          const name = el.tags?.name;
+          const lat = el.lat ?? el.center?.lat;
+          const lng = el.lon ?? el.center?.lon;
+          if (name && lat && lng && !seen.has(name)) {
+            seen.add(name);
+            campusBuildings.push({ name, coords: [lat, lng] });
+            const opt = document.createElement('option');
+            opt.value = name;
+            datalist.appendChild(opt);
+          }
+        });
+        return; // Stop once a mirror succeeds
+      } catch (_) { /* Try next mirror */ }
     }
+    console.warn('Overpass mirrors busy; live Nominatim building search remains active.');
   }
   loadMapBuildingNames();
 
