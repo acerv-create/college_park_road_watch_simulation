@@ -5,6 +5,25 @@ let notices = []; // Dynamic container for live notices
 document.addEventListener('DOMContentLoaded', () => {
   map = L.map('map').setView([38.98715, -76.94345], 15);
 
+    // Tap/click map to drop pinpoints immediately (auto-resets on 3rd tap)
+  map.on('click', (e) => {
+    if (pins.length >= 2) clearRouting();
+    const label = pins.length === 0 ? 'Start' : 'Destination';
+    pins.push(L.marker(e.latlng).addTo(map).bindPopup(label).openPopup());
+    if (pins.length === 2) drawShortestRoute();
+  });
+
+  // Recalculate immediately if user switches Walk <-> Drive while pins are placed
+  document.getElementById('travel-mode').addEventListener('change', () => {
+    if (pins.length === 2) drawShortestRoute();
+  });
+
+  document.getElementById('clear-route').addEventListener('click', clearRouting);
+  document.getElementById('search-btn').addEventListener('click', searchBuilding);
+  document.getElementById('bldg-search').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') searchBuilding();
+  });
+
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
