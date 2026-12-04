@@ -29,6 +29,150 @@ document.addEventListener('DOMContentLoaded', () => {
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
   }).addTo(map);
 
+  //routing??
+
+  // --- CAMPUS SEARCH & SHORTEST-PATH ROUTING ---
+  const ORS_KEY = 'YOUR_FREE_ORS_API_KEY'; // <-- Replace with your actual OpenRouteService key
+  const CP_BBOX = '38.9720,-76.9680,39.0050,-76.9150';
+
+  let campusBuildings = [];
+  let startMarker = null, endMarker = null, routeLayer = null;
+
+  // 1. Zero Manual Coordinates: auto-index every named building/landmark on the map
+  async function loadMapBuildingNames() {
+    const query = `[out:json][timeout:10];(nwr["building"]["name"](${CP_BBOX});nwr["amenity"]["name"](${CP_BBOX}););out center;`;
+    const mirrors = [
+      'https://overpass.kumi.systems/api/interpreter',
+      'https://overpass-api.de/api/interpreter'
+    ];
+
+    for (const url of mirrors) {
+      try {
+        const res = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(query) });
+        if (!res.ok) continue;
+        const data = await res.json();
+        const seen = new Set();
+        const datalist = document.getElementById('umd-locations');
+
+        data.elements.forEach(el => {
+          const name = el.tags?.name;
+          const lat = el.lat ?? el.center?.lat;
+          const lng = el.lon ?? el.center?.lon;
+          if (name && lat && lng && !seen.has(name)) {
+            seen.add(name);
+            campusBuildings.push({ name, coords: [lat, lng] });
+            const opt = document.createElement('option');
+            opt.value = name;
+            datalist.appendChild(opt);
+          }
+        });
+        return;
+      } catch (_) {}
+    }
+  }
+  loadMapBuildingNames();
+
+  // 2. Instant Autocomplete + Partial Matching + Nominatim College Park Fallback
+  async function resolveCampusLocation(query) {
+    const clean = query.trim().toLowerCase();
+    if (!clean) return null;
+
+    const match =
+      campusBuildings.find(b => b.name.toLowerCase() === clean) ||
+      campusBuildings.find(b => b.name.toLowerCase().includes(clean));
+    if (match) return match;
+
+    try {
+      const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}&viewbox=-76.968,39.005,-76.915,38.972&bounded=1&limit=1`;
+      const results = await (await fetch(url)).json();
+      if (results[0]) {
+        return { name: results[0].display_name.split(',')[0], coords: [+results[0].lat, +results[0].lon] };
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  function clearRouting() {
+    if (startMarker) { map.removeLayer(startMarker); startMarker = null; }
+    if (endMarker) { map.removeLayer(endMarker); endMarker = null; }
+    if (routeLayer) { map.removeLayer(routeLayer); routeLayer = null; }
+    document.getElementById('start-input').value = '';
+    document.getElementById('end-input').value = '';
+  }
+
+  // 3. Shortest Path in Red (#ef4444) avoiding road warnings
+  async function drawShortestRoute() {
+    if (!startMarker || !endMarker) return;
+    if (routeLayer) map.removeLayer(routeLayer);
+
+    const profile = document.getElementById('travel-mode').value;
+    const avoidPolys = (typeof notices !== 'undefined' ? notices : [])
+      .filter(n => n.lat && n.lng)
+      .map(n => {
+        const d = 0.00032;
+        return [[[n.lng-d, n.lat-d], [n.lng+d, n.lat-d], [n.lng+d, n.lat+d], [n.lng-d, n.lat+d], [n.lng-d, n.lat-d]]];
+      });
+
+    const s = startMarker.getLatLng(), e = endMarker.getLatLng();
+    const res = await fetch(`https://api.openrouteservice.org/v2/directions/${profile}/geojson`, {
+      method: 'POST',
+      headers: { 'Authorization': ORS_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        coordinates: [[s.lng, s.lat], [e.lng, e.lat]],
+        preference: 'shortest',
+        options: avoidPolys.length ? { avoid_polygons: { type: 'MultiPolygon', coordinates: avoidPolys } } : {}
+      })
+    });
+
+    const data = await res.json();
+    if (data.features) {
+      routeLayer = L.geoJSON(data, { style: { color: '#ef4444', weight: 5, opacity: 0.95 } }).addTo(map);
+      map.fitBounds(routeLayer.getBounds(), { padding: [70, 70] });
+    } else {
+      alert('Route error: Check that your OpenRouteService API key is pasted into ORS_KEY.');
+    }
+  }
+
+  async function handleGo() {
+    const startLoc = await resolveCampusLocation(document.getElementById('start-input').value);
+    if (startLoc) {
+      if (startMarker) map.removeLayer(startMarker);
+      startMarker = L.marker(startLoc.coords).addTo(map).bindPopup(`Start: ${startLoc.name}`).openPopup();
+      map.flyTo(startLoc.coords, 17);
+    }
+
+    const endLoc = await resolveCampusLocation(document.getElementById('end-input').value);
+    if (endLoc) {
+      if (endMarker) map.removeLayer(endMarker);
+      endMarker = L.marker(endLoc.coords).addTo(map).bindPopup(`Destination: ${endLoc.name}`).openPopup();
+    }
+
+    if (startMarker && endMarker) await drawShortestRoute();
+  }
+
+  map.on('click', (e) => {
+    if (startMarker && endMarker) clearRouting();
+    if (!startMarker) {
+      startMarker = L.marker(e.latlng).addTo(map).bindPopup('Start (Pinned)').openPopup();
+      document.getElementById('start-input').value = `${e.latlng.lat.toFixed(5)}, ${e.latlng.lng.toFixed(5)}`;
+    } else {
+      endMarker = L.marker(e.latlng).addTo(map).bindPopup('Destination (Pinned)').openPopup();
+      document.getElementById('end-input').value = `${e.latlng.lat.toFixed(5)}, ${e.latlng.lng.toFixed(5)}`;
+      drawShortestRoute();
+    }
+  });
+
+  document.getElementById('go-btn').addEventListener('click', handleGo);
+  document.getElementById('clear-btn').addEventListener('click', clearRouting);
+  document.getElementById('travel-mode').addEventListener('change', () => {
+    if (startMarker && endMarker) drawShortestRoute();
+  });
+  ['start-input', 'end-input'].forEach(id => {
+    document.getElementById(id).addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') handleGo();
+    });
+  });
+
   pathLayerGroup = L.layerGroup().addTo(map);
 
   // Load live JSON output from scraper
