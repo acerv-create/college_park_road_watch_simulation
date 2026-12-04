@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>College Park Road Watch — UMD Campus Safety & Disruption Tracker</title>
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  
+  <!-- Leaflet CSS & JS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+  <style>
+    body { font-family: 'Inter', sans-serif; }
+    #map { width: 100%; height: 100%; z-index: 1; }
+    .umd-red { background-color: #E03A3E; }
+    .umd-red-text { color: #E03A3E; }
+    .umd-red-border { border-color: #E03A3E; }
+    
+    /* Dark-themed Leaflet Popups */
+    .leaflet-popup-content-wrapper {
+      background: #0f172a;
+      color: #f8fafc;
+      border: 1px solid #334155;
+      border-radius: 0.75rem;
+      box-shadow: 0 10px 25px -5px rgba(0,0,0,0.5);
+    }
+    .leaflet-popup-tip { background: #0f172a; }
+    
+    /* Custom Scrollbar for Sidebar */
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: #475569; }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 flex flex-col h-screen w-screen overflow-hidden">
+
+  <!-- Header Banner -->
+  <header class="bg-slate-900 border-b border-slate-800 px-4 md:px-6 py-3.5 flex justify-between items-center z-30 shrink-0">
+    <div class="flex items-center space-x-3">
+      <div class="w-9 h-9 rounded-xl umd-red text-white font-black text-lg flex items-center justify-center shadow-lg border border-red-400/30">
+        M
+      </div>
+      <div>
+        <h1 class="text-base md:text-lg font-extrabold text-white tracking-tight leading-tight">College Park Road Watch</h1>
+        <p class="text-xs text-amber-400 font-semibold tracking-wide">UMD Campus Disruption Tracker</p>
+      </div>
+    </div>
+
+    <!-- Mobile Drawer Toggle Button -->
+    <button id="mobile-toggle-btn" class="md:hidden p-2 bg-slate-800 text-slate-200 rounded-lg hover:bg-slate-700 focus:outline-none">
+      <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path>
+      </svg>
+    </button>
+  </header>
+
+  <!-- Main Workspace Layout -->
+  <div class="flex-1 flex flex-col md:flex-row overflow-hidden relative">
+    
+    <!-- Sidebar Control & Disruption Feed Drawer -->
+    <aside id="sidebar" class="hidden md:flex w-full md:w-96 bg-slate-950 border-r border-slate-800/80 flex-col h-full z-20 shrink-0 transition-all duration-300">
+      
+      <!-- Travel Mode Filter Bar -->
+      <div class="p-4 border-b border-slate-800/80 bg-slate-900/50">
+        <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">Filter By Mode of Travel</label>
+        <div class="grid grid-cols-3 gap-2">
+          <button id="btn-all" onclick="setMode('all')" class="mode-btn py-2 px-3 rounded-lg text-xs font-bold border transition-all border-amber-400 bg-amber-400/10 text-amber-300 shadow-sm flex items-center justify-center space-x-1">
+            <span>All Modes</span>
+          </button>
+          <button id="btn-pedestrian" onclick="setMode('pedestrian')" class="mode-btn py-2 px-3 rounded-lg text-xs font-semibold border transition-all border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200 hover:bg-slate-800 flex items-center justify-center space-x-1">
+            <span>🚶 Walk</span>
+          </button>
+          <button id="btn-driving" onclick="setMode('driving')" class="mode-btn py-2 px-3 rounded-lg text-xs font-semibold border transition-all border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200 hover:bg-slate-800 flex items-center justify-center space-x-1">
+            <span>🚗 Drive</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Active Disruption & Construction Notices -->
+      <div class="flex-1 p-4 overflow-y-auto space-y-3">
+        <div class="flex justify-between items-center mb-1">
+          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center space-x-1.5">
+            <svg class="w-4 h-4 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path>
+            </svg>
+            <span>Active Campus Disruptions</span>
+          </h2>
+          <span id="notice-badge" class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-red-950/80 text-red-300 border border-red-800/80">0 Active</span>
+        </div>
+        
+        <div id="notices-list" class="space-y-2.5">
+          <!-- Dynamic Notice Cards Populated by JS -->
+        </div>
+      </div>
+
+      <!-- Infrastructure Data Status Panel -->
+      <div class="p-3 bg-slate-900/60 border-t border-slate-800 text-[11px] text-slate-400 space-y-1">
+        <div class="flex justify-between items-center">
+          <span class="text-slate-400">Map Tile Provider:</span>
+          <span class="text-emerald-400 font-semibold flex items-center space-x-1">
+            <span class="w-2 h-2 rounded-full bg-emerald-400 inline-block"></span>
+            <span>OSM (Keyless)</span>
+          </span>
+        </div>
+        <div class="flex justify-between items-center">
+          <span class="text-slate-400">Campus Search Index:</span>
+          <span id="building-count" class="text-emerald-400 font-semibold">Loading buildings...</span>
+        </div>
+      </div>
+
+      <!-- Footer Info -->
+      <div class="p-3 border-t border-slate-900 bg-slate-950 text-center text-[10px] text-slate-500">
+        College Park Road Watch &copy; 2026 | UMD Campus Infrastructure Tracker
+      </div>
+    </aside>
+
+    <!-- Map Canvas Container -->
+    <main class="flex-1 relative h-full w-full bg-slate-950">
+      <!-- Single Search & Routing Bar anchored inside Map (Walk/Drive dropdown removed) -->
+      <div id="routing-bar" class="absolute top-3 left-3 right-14 z-[1000] flex flex-wrap gap-1.5 max-w-xl bg-slate-950/90 backdrop-blur border border-slate-800 p-2 rounded-xl shadow-2xl">
+        <input id="start-input" list="umd-locations" type="search" placeholder="Start (search or tap)" enterkeyhint="next"
+          class="flex-1 min-w-[130px] px-2.5 py-2 text-base rounded-lg border border-slate-700 bg-slate-900 text-white placeholder-slate-400 focus:outline-none focus:border-amber-400">
+        <input id="end-input" list="umd-locations" type="search" placeholder="End (search or tap)" enterkeyhint="go"
+          class="flex-1 min-w-[130px] px-2.5 py-2 text-base rounded-lg border border-slate-700 bg-slate-900 text-white placeholder-slate-400 focus:outline-none focus:border-amber-400">
+        <datalist id="umd-locations"></datalist>
+
+        <button type="button" id="go-btn" class="px-3.5 py-2 text-base font-semibold rounded-lg bg-blue-600 hover:bg-blue-500 text-white transition cursor-pointer">Go</button>
+        <button type="button" id="clear-btn" class="px-3 py-2 text-base font-semibold rounded-lg bg-red-600 hover:bg-red-500 text-white transition cursor-pointer">Clear</button>
+      </div>
+
+      <div id="map"></div>
+
+      <!-- Floating Action Button: Recenter View -->
+      <div class="absolute top-3 right-3 z-[1000] flex flex-col space-y-2">
+        <button id="recenter-btn" title="Recenter on UMD Campus" class="p-2.5 bg-slate-900/90 backdrop-blur text-slate-200 border border-slate-800 rounded-xl shadow-xl hover:bg-slate-800 hover:text-white transition transform active:scale-95">
+          <svg class="w-5 h-5 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"></path>
+          </svg>
+        </button>
+      </div>
+
+      <!-- Map Legend Overlay -->
+      <div class="absolute bottom-6 right-4 z-[1000] bg-slate-950/90 backdrop-blur border border-slate-800/90 p-3.5 rounded-xl shadow-2xl max-w-xs hidden sm:block text-xs space-y-2">
+        <div class="font-bold text-slate-200 border-b border-slate-800 pb-1.5 flex items-center justify-between">
+          <span>Campus Map Legend</span>
+          <span class="text-[10px] text-amber-400 font-mono">UMD GIS</span>
+        </div>
+        <div class="grid grid-cols-1 gap-2">
+          <div class="flex items-center space-x-2.5">
+            <span class="w-3.5 h-3.5 rounded-full bg-red-600 border border-white/40 shrink-0"></span>
+            <span class="text-slate-300 font-medium">Road / Corridor Closed</span>
+          </div>
+          <div class="flex items-center space-x-2.5">
+            <span class="w-3.5 h-3.5 rounded-full bg-amber-500 border border-white/40 shrink-0"></span>
+            <span class="text-slate-300 font-medium">Caution / Work Zone</span>
+          </div>
+          <div class="flex items-center space-x-2.5">
+            <span class="w-3.5 h-3.5 rounded-full bg-blue-500 border border-white/40 shrink-0"></span>
+            <span class="text-slate-300 font-medium">Shuttle / Bus Route Shift</span>
+          </div>
+          <div class="flex items-center space-x-2.5">
+            <span class="w-4 h-1 bg-red-500 rounded shrink-0"></span>
+            <span class="text-slate-300 font-medium">Active Shortest Route</span>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
