@@ -2,10 +2,22 @@ const CAMPUS_CENTER = [38.98715, -76.94345];
 const ORS_KEY = 'eyJvcmciOiI1YjNjZTM1OTc4NTExMTAwMDFjZjYyNDgiLCJpZCI6ImI0MTU3YmJhZmIyYjQ5M2U4MzExYWNmZjgwMjU1Yjk2IiwiaCI6Im11cm11cjY0In0=';
 const CP_BBOX = '38.9720,-76.9680,39.0050,-76.9150';
 
+// NEW: how each travel mode is drawn and routed (walking = dashed green, driving = solid blue)
+const ROUTE_STYLES = {
+  pedestrian: { label: 'Walk',  icon: '🚶', profile: 'foot-walking', color: '#22c55e', dash: '8,8' },
+  driving:    { label: 'Drive', icon: '🚗', profile: 'driving-car',  color: '#3b82f6', dash: null }
+};
+// NEW: notice statuses that routes should go around ("Caution" and "Delay" are drawn but not avoided)
+const AVOID_STATUSES = ['Closed', 'Detour'];
+// NEW: default size of the avoid-zone around a notice pin (meters from the pin to each edge)
+const DEFAULT_AVOID_RADIUS_M = 35;
+
 let activeMode = 'all';
 let map, noticeMarkerGroup;
 let campusBuildings = [];
 let startMarker = null, endMarker = null, routeLayer = null;
+let routeInfo = null;      // NEW: distance/time summary box
+let routeRequestId = 0;    // NEW: ignores results from outdated route requests
 
 // Fallback dataset (used only if notices.json cannot be fetched over HTTP)
 const FALLBACK_NOTICES = [
@@ -230,49 +242,122 @@ async function resolveCampusLocation(query) {
 }
 
 function clearRouting() {
+  routeRequestId++; // NEW: cancels any route that is still loading
   if (startMarker) { map.removeLayer(startMarker); startMarker = null; }
   if (endMarker) { map.removeLayer(endMarker); endMarker = null; }
   if (routeLayer) { map.removeLayer(routeLayer); routeLayer = null; }
+  if (routeInfo) { map.removeControl(routeInfo); routeInfo = null; }
   const sInput = document.getElementById('start-input');
   const eInput = document.getElementById('end-input');
   if (sInput) sInput.value = '';
   if (eInput) eInput.value = '';
 }
 
-// 3. Draw shortest path in red (#ef4444) synced to the sidebar mode buttons
-async function drawShortestRoute() {
-  if (!startMarker || !endMarker) return;
-  if (routeLayer) map.removeLayer(routeLayer);
-
-  const profile = activeMode === 'driving' ? 'driving-car' : 'foot-walking';
-  const avoidPolys = notices
-    .filter(n => n.lat && n.lng && n.status === 'Closed')
+// NEW: build the "avoid" zones for one travel mode from the active notices.
+// A notice is avoided when its status is in AVOID_STATUSES and it belongs to that mode
+// (category === mode, or the mode is listed in notice.avoidModes). Optional per-notice fields
+// (e.g. in notices.json): avoid:false to skip, radius:<meters>, polygon:[[lat,lng],...] for an exact shape.
+function buildAvoidPolygons(mode) {
+  return notices
+    .filter(n => n.lat && n.lng && n.avoid !== false && AVOID_STATUSES.includes(n.status) &&
+                 (n.category === mode || (n.avoidModes || []).includes(mode)))
     .map(n => {
-      const d = 0.00032;
-      return [[[n.lng - d, n.lat - d], [n.lng + d, n.lat - d], [n.lng + d, n.lat + d], [n.lng - d, n.lat + d], [n.lng - d, n.lat - d]]];
+      if (Array.isArray(n.polygon) && n.polygon.length >= 3) {
+        const ring = n.polygon.map(([la, lo]) => [lo, la]);
+        ring.push(ring[0]);
+        return [ring];
+      }
+      const m = n.radius || DEFAULT_AVOID_RADIUS_M;
+      const dLat = m / 111320;
+      const dLng = m / (111320 * Math.cos(n.lat * Math.PI / 180));
+      return [[[n.lng - dLng, n.lat - dLat], [n.lng + dLng, n.lat - dLat], [n.lng + dLng, n.lat + dLat], [n.lng - dLng, n.lat + dLat], [n.lng - dLng, n.lat - dLat]]];
     });
+}
 
-  const s = startMarker.getLatLng(), e = endMarker.getLatLng();
-  try {
-    const res = await fetch(`https://api.openrouteservice.org/v2/directions/${profile}/geojson`, {
+// NEW: request one route from OpenRouteService; if the avoid-zones make the route impossible
+// (e.g. the start/end sits inside one), retry without them and flag it.
+async function fetchORSRoute(mode, s, e) {
+  const request = async (polys) => {
+    const res = await fetch(`https://api.openrouteservice.org/v2/directions/${ROUTE_STYLES[mode].profile}/geojson`, {
       method: 'POST',
       headers: { 'Authorization': ORS_KEY, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         coordinates: [[s.lng, s.lat], [e.lng, e.lat]],
         preference: 'shortest',
-        options: avoidPolys.length ? { avoid_polygons: { type: 'MultiPolygon', coordinates: avoidPolys } } : {}
+        options: polys.length ? { avoid_polygons: { type: 'MultiPolygon', coordinates: polys } } : {}
       })
     });
-
     const data = await res.json();
-    if (data.features) {
-      routeLayer = L.geoJSON(data, { style: { color: '#ef4444', weight: 5, opacity: 0.95 } }).addTo(map);
-      map.fitBounds(routeLayer.getBounds(), { padding: [80, 80] });
-    } else {
-      alert('Unable to calculate a clear route between those points.');
-    }
+    if (!data.features) throw new Error(data.error?.message || 'No route found');
+    return data;
+  };
+
+  const avoidPolys = buildAvoidPolygons(mode);
+  try {
+    return { data: await request(avoidPolys), avoided: avoidPolys.length, fallback: false };
   } catch (err) {
-    console.error('Routing error:', err);
+    if (!avoidPolys.length) throw err;
+    return { data: await request([]), avoided: 0, fallback: true };
+  }
+}
+
+// NEW: small distance/time box (bottom-left, above the zoom buttons)
+function showRouteSummary(rows) {
+  if (routeInfo) { map.removeControl(routeInfo); routeInfo = null; }
+  if (!rows.length) return;
+  routeInfo = L.control({ position: 'bottomleft' });
+  routeInfo.onAdd = () => {
+    const div = L.DomUtil.create('div', 'bg-slate-950/90 backdrop-blur border border-slate-800 rounded-xl p-2.5 text-xs text-slate-200 space-y-1 shadow-2xl');
+    div.innerHTML = rows.map(r => `<div><span class="font-bold" style="color:${r.color}">${r.icon} ${r.label}</span> ${r.text}</div>`).join('');
+    L.DomEvent.disableClickPropagation(div);
+    return div;
+  };
+  routeInfo.addTo(map);
+}
+
+// 3. Draw routes synced to the sidebar mode buttons, going around closures/detours.
+//    All Modes = walking (dashed green) + driving (solid blue); Walk or Drive = just that one.
+async function drawShortestRoute() {
+  if (!startMarker || !endMarker) return;
+  if (routeLayer) { map.removeLayer(routeLayer); routeLayer = null; }
+  if (routeInfo) { map.removeControl(routeInfo); routeInfo = null; }
+
+  const requestId = ++routeRequestId;
+  const modes = activeMode === 'all' ? ['driving', 'pedestrian'] : [activeMode];
+  const s = startMarker.getLatLng(), e = endMarker.getLatLng();
+
+  const results = await Promise.allSettled(modes.map(m => fetchORSRoute(m, s, e)));
+  if (requestId !== routeRequestId) return; // a newer request (or Clear) replaced this one
+
+  routeLayer = L.featureGroup().addTo(map);
+  const rows = [];
+
+  results.forEach((r, i) => {
+    const st = ROUTE_STYLES[modes[i]];
+    if (r.status !== 'fulfilled') {
+      console.error('Routing error:', r.reason);
+      rows.push({ ...st, text: 'no route found' });
+      return;
+    }
+    const { data, avoided, fallback } = r.value;
+    const feature = data.features[0];
+    const latlngs = feature.geometry.coordinates.map(([lng, lat]) => [lat, lng]);
+    const miles = (feature.properties.summary.distance * 0.000621371).toFixed(1);
+    const mins = Math.max(1, Math.round(feature.properties.summary.duration / 60));
+    const note = fallback ? ' ⚠ could not avoid closures' : avoided ? ` ✓ avoids ${avoided} notice${avoided > 1 ? 's' : ''}` : '';
+
+    // bubblingMouseEvents:false so tapping a route line doesn't drop a new pin
+    L.polyline(latlngs, { color: st.color, weight: 5, opacity: 0.95, dashArray: st.dash, bubblingMouseEvents: false })
+      .bindPopup(`${st.icon} ${st.label}: ${miles} mi · ${mins} min`)
+      .addTo(routeLayer);
+    rows.push({ ...st, text: `${miles} mi · ${mins} min${note}` });
+  });
+
+  if (routeLayer.getLayers().length) {
+    map.fitBounds(routeLayer.getBounds(), { padding: [80, 80] });
+    showRouteSummary(rows);
+  } else {
+    alert('Unable to calculate a clear route between those points.');
   }
 }
 
