@@ -221,5 +221,3 @@ def update_all_notices():
 
 if __name__ == "__main__":
     update_all_notices()
-
-extract_items_from_soup()
