@@ -1,1 +1,110 @@
-[]
+[
+  {
+    "id": "purpleline-1",
+    "title": "Construction is underway from New Carrollton to Bethesda.",
+    "source": "Purple Line MD Updates",
+    "category": "driving",
+    "status": "Caution",
+    "severityColor": "#F59E0B",
+    "lat": 38.98715,
+    "lng": -76.94345,
+    "details": "Construction is underway from New Carrollton to Bethesda.",
+    "updated": "Updated Dec 09, 06:01 AM"
+  },
+  {
+    "id": "purpleline-2",
+    "title": "Construction Updates",
+    "source": "Purple Line MD Updates",
+    "category": "driving",
+    "status": "Caution",
+    "severityColor": "#F59E0B",
+    "lat": 38.98715,
+    "lng": -76.94345,
+    "details": "Construction Updates",
+    "updated": "Updated Dec 09, 06:01 AM"
+  },
+  {
+    "id": "purpleline-3",
+    "title": "University Boulevard",
+    "source": "Purple Line MD Updates",
+    "category": "driving",
+    "status": "Caution",
+    "severityColor": "#F59E0B",
+    "lat": 38.98715,
+    "lng": -76.94345,
+    "details": "University Boulevard",
+    "updated": "Updated Dec 09, 06:01 AM"
+  },
+  {
+    "id": "purpleline-4",
+    "title": "During Construction",
+    "source": "Purple Line MD Updates",
+    "category": "driving",
+    "status": "Caution",
+    "severityColor": "#F59E0B",
+    "lat": 38.98715,
+    "lng": -76.94345,
+    "details": "During Construction",
+    "updated": "Updated Dec 09, 06:01 AM"
+  },
+  {
+    "id": "dots-1",
+    "title": "Exam Week, Winter Break and Winter Term: Parking & Shuttle-UM Service Update",
+    "source": "UMD DOTS Alerts",
+    "category": "driving",
+    "status": "Delay",
+    "severityColor": "#3B82F6",
+    "lat": 38.98715,
+    "lng": -76.94345,
+    "details": "Updated:12/1/26 From Saturday, Dec. 12\u2013Tuesday, Jan. 26, any vehicle with or without a DOTS permit/CLPR may park in Lots 1, 2, 3, 4, 6, 9, 11, 15, 16, 18 and 19. Faculty/Staff Lots and meters are enforced as usual. Athletics restrictions still apply .",
+    "updated": "Updated Dec 09, 06:01 AM"
+  },
+  {
+    "id": "dots-2",
+    "title": "THANKSGIVING: MODIFIED PARKING AND SHUTTLE-UM SERVICE UPDATE",
+    "source": "UMD DOTS Alerts",
+    "category": "driving",
+    "status": "Closed",
+    "severityColor": "#E03A3E",
+    "lat": 38.9895,
+    "lng": -76.9405,
+    "details": "UPDATED 11/23/26 The Department of Transportation Services Office, located on the ground floor of Regents Drive Garage, will be closed on Wednesday, Nov. 25 and will reopen on Monday, Nov. 30, for Thanksgiving Break.",
+    "updated": "Updated Dec 09, 06:01 AM"
+  },
+  {
+    "id": "dots-3",
+    "title": "Overnight Purple Line Track Testing - Parking and Shuttle Impacts",
+    "source": "UMD DOTS Alerts",
+    "category": "driving",
+    "status": "Delay",
+    "severityColor": "#3B82F6",
+    "lat": 38.98715,
+    "lng": -76.94345,
+    "details": "UPDATED 9/25/26",
+    "updated": "Updated Dec 09, 06:01 AM"
+  },
+  {
+    "id": "facilities-1",
+    "title": "Utility Outages & Construction Alerts",
+    "source": "UMD Facilities Management",
+    "category": "pedestrian",
+    "status": "Caution",
+    "severityColor": "#F59E0B",
+    "lat": 38.98715,
+    "lng": -76.94345,
+    "details": "Utility Outages & Construction Alerts",
+    "updated": "Updated Dec 09, 06:01 AM"
+  },
+  {
+    "id": "facilities-2",
+    "title": "Current Construction Projects",
+    "source": "UMD Facilities Management",
+    "category": "pedestrian",
+    "status": "Caution",
+    "severityColor": "#F59E0B",
+    "lat": 38.98715,
+    "lng": -76.94345,
+    "details": "Current Construction Projects",
+    "updated": "Updated Dec 09, 06:01 AM"
+  }
+]
